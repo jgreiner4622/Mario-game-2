@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=640, initial-scale=1.0">
+    <title>Kaboom.js Platformer with Enemies</title>
+    <script src="https://unpkg.com/kaboom@3000/dist/kaboom.js"></script>
+    <style>
+        body { margin: 0; background: #222; }
+        canvas { display: block; margin: 0 auto; background: #111; }
+    </style>
+</head>
+<body>
+<script>
+kaboom({
+    width: 640,
+    height: 360,
+    background: [135, 206, 235],
+});
+
+setGravity(1600);
+
+scene("game", () => {
+    const JUMP_FORCE = 650;
+    const MOVE_SPEED = 200;
+    let score = 0;
+    
+    // Reset camera position
+    camPos(0, height() / 2);
+    
+    // Score display
+    const totalCoins = 9;
+    const scoreText = add([
+        text("Coins: 0 / " + totalCoins, { size: 24 }),
+        pos(10, 10),
+        fixed(),
+        color(255, 255, 255),
+    ]);
+
+    // Player - start high so it falls and becomes grounded
+    const player = add([
+        rect(16, 24),
+        pos(80, 50),
+        area(),
+        body(),
+        color(255, 255, 255),
+    ]);
+
+    // Track player's previous Y position for enemy collision detection
+    let prevPlayerY = player.pos.y;
+    
+    // Visual feedback, camera follow, and position tracking
+    player.onUpdate(() => {
+        // Update previous Y position
+        prevPlayerY = player.pos.y;
+        
+        // Camera follows player horizontally, keeps vertical center
+        camPos(player.pos.x, height() / 2);
+        
+        // Color feedback
+        if (player.isGrounded()) {
+            player.use(color(100, 255, 100)); // green = can jump
+        } else {
+            player.use(color(255, 120, 120)); // red = in air
+        }
+    });
+
+    // Ground - make it wider to always be visible
+    add([
+        rect(2000, 48),
+        pos(-500, height() - 48),
+        area(),
+        body({ isStatic: true }),
+        color(100, 200, 100),
+    ]);
+
+    // Flat platforms
+    add([
+        rect(120, 24),
+        pos(200, 260),
+        area(),
+        body({ isStatic: true }),
+        color(255,30,30),
+    ]);
+    add([
+        rect(130, 22),
+        pos(410, 180),
+        area(),
+        body({ isStatic: true }),
+        color(160, 30, 255),
+    ]);
+    add([
+        rect(100, 18),
+        pos(90, 80),
+        area(),
+        body({ isStatic: true }),
+        color(255, 150, 30),
+    ]);
+
+    // Movement controls
+    onUpdate(() => {
+        if (isKeyDown("left") || isKeyDown("a")) player.move(-MOVE_SPEED, 0);
+        if (isKeyDown("right") || isKeyDown("d")) player.move(MOVE_SPEED, 0);
+    });
+
+    // Jump - works when player is grounded
+    onKeyPress(["space", "w", "up"], () => {
+        if (player.isGrounded()) {
+            player.jump(JUMP_FORCE);
+        }
+    });
+    
+    // Alternative jump method - also try key down
+    onKeyDown("space", () => {
+        if (player.isGrounded()) {
+            player.jump(JUMP_FORCE);
+        }
+    });
+
+    // ENEMIES
+    function addEnemy(startX, startY, dx, minX, maxX) {
+        const enemy = add([
+            rect(18, 18),
+            pos(startX, startY),
+            area(),
+            body({ isStatic: true }), // Static body so player can land on them
+            color(220, 50, 50),
+            { dir: dx, minX, maxX },
+            "enemy"
+        ]);
+        enemy.onUpdate(() => {
+            // Update position directly since enemy has static body
+            const speed = Math.abs(enemy.dir);
+            enemy.pos.x += enemy.dir * dt();
+            if (enemy.pos.x < enemy.minX || enemy.pos.x > enemy.maxX) {
+                enemy.dir = -enemy.dir;
+            }
+        });
+        return enemy;
+    }
+    // Enemies on two platforms.
+    addEnemy(220, 242,  60, 200, 300);    // Patrols on first platform
+    addEnemy(440, 170, -60, 410, 530);    // Patrols on second platform
+
+    // Enemy collision - destroy ONLY if hit from above
+    player.onCollide("enemy", (enemy) => {
+        // Get player's current Y position and previous Y position
+        const currentY = player.pos.y;
+        const wasMovingDown = currentY > prevPlayerY;
+        
+        // Calculate bounding boxes
+        const playerTop = currentY;
+        const playerBottom = currentY + 24; // player height is 24
+        const enemyTop = enemy.pos.y;
+        const enemyBottom = enemy.pos.y + 18; // enemy height is 18
+        const enemyCenterY = enemy.pos.y + 9; // enemy center
+        
+        // Check if player is landing on top of enemy
+        // Player's bottom should be near enemy's top, and player should be above enemy's center
+        const isLandingOnTop = playerBottom >= enemyTop - 2 && 
+                               playerBottom <= enemyTop + 10 && 
+                               playerTop < enemyCenterY &&
+                               wasMovingDown;
+        
+        if (isLandingOnTop) {
+            // Hit from above - destroy enemy
+            destroy(enemy);
+            // Give player a small bounce upward
+            player.jump(200);
+        } else {
+            // Hit from side or below - restart game
+            go("game");
+        }
+    });
+
+    // COINS - Create collectible coins
+    function addCoin(x, y) {
+        const coin = add([
+            circle(8),
+            pos(x, y),
+            area(),
+            color(255, 215, 0), // gold color
+            outline(2, rgb(200, 150, 0)),
+            "coin"
+        ]);
+        return coin;
+    }
+
+    // Place coins around the level
+    addCoin(150, 240);  // On first platform
+    addCoin(250, 240);  // On first platform
+    addCoin(430, 160);  // On second platform
+    addCoin(480, 160);  // On second platform
+    addCoin(120, 60);   // On third platform
+    addCoin(150, 60);   // On third platform
+    addCoin(100, 312);  // On ground
+    addCoin(300, 312);  // On ground
+    addCoin(500, 312);  // On ground
+
+    // Collect coins on collision
+    player.onCollide("coin", (coin) => {
+        destroy(coin);
+        score++;
+        scoreText.text = "Coins: " + score + " / " + totalCoins;
+        
+        // Check if all coins collected
+        if (score >= totalCoins) {
+            // Show win message
+            add([
+                text("YOU WIN!", { size: 48 }),
+                pos(width() / 2, height() / 2),
+                color(255, 215, 0),
+                anchor("center"),
+                fixed(),
+            ]);
+            
+            // Restart game after 2 seconds
+            wait(2, () => {
+                go("game");
+            });
+        }
+    });
+});
+
+go("game");
+</script>
+</body>
+</html>
